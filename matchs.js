@@ -5,7 +5,7 @@ async function fetchPlayerData(player, oppAbbrev, season) {
   let log = [];
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const data = await fetchJSON(`${NHL_API}/player/${pid}/game-log/20252026/2`);
+      const data = await fetchJSON(`${NHL_API}/player/${pid}/game-log/20262027/2`);
       log = data.gameLog || [];
       break;
     } catch { await new Promise(r => setTimeout(r, 800)); }
@@ -227,7 +227,7 @@ async function loadAll(forceReload = false) {
   document.getElementById('matches-container').innerHTML = '';
   document.getElementById('legend').style.display = 'block';
 
-  const season = '20252026';
+  const season = '20262027';
   const allMatchesData = [];
 
   for (let gi = 0; gi < games.length; gi++) {
