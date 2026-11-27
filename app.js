@@ -84,7 +84,7 @@ function h2hStats(log, oppAbbrev) {
 
 // H2H across multiple seasons
 async function h2hMultiSeason(playerId, oppAbbrev) {
-  const seasons = ['20252026','20242025','20232024','20222023','20222023'];
+  const seasons = ['20262027','20252026','20242025','20232024','20222023'];
   let totalPts = 0, totalGP = 0;
   for (const s of seasons) {
     try {
