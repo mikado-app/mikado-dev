@@ -265,7 +265,7 @@ async function toggleMatch(matchId, force = false) {
     info.teamsData = teamsData;
     saveMatchCache(matchId, teamsData);
     renderMatchBody(matchId);
-    statusEl.innerHTML = `<a href="#" style="color:var(--accent)" onclick="toggleMatch('${matchId}', true);return false;">↻ Recharger ce match</a>`;
+    statusEl.innerHTML = `<a href="#" style="color:#fff;text-decoration:none" onclick="toggleMatch('${matchId}', true);return false;">↻ Recharger ce match</a>`;
   } catch(e) {
     statusEl.innerHTML = `<span style="color:var(--red)">Erreur de chargement.</span> <button class="btn-sm" onclick="toggleMatch('${matchId}', true)">↻ Réessayer</button>`;
     setMatchBtn(matchId, '▼ Voir les stats', false);
