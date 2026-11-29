@@ -159,9 +159,6 @@ function buildMatchHeader(away, home, gameTime) {
           <img src="${awayLogo}" class="team-logo" alt="${away.abbrev}">
           <span class="match-team-abbrev">${away.abbrev}</span>
         </div>
-        <div class="match-center">
-          <div class="match-time">${gameTime}</div>
-        </div>
         <div class="match-team-block">
           <img src="${homeLogo}" class="team-logo" alt="${home.abbrev}">
           <span class="match-team-abbrev">${home.abbrev}</span>
