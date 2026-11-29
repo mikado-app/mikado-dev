@@ -233,6 +233,7 @@ async function toggleMatch(matchId, force = false) {
     if (cached) {
       info.teamsData = cached;
       renderMatchBody(matchId);
+      document.getElementById(`mstatus_${matchId}`).innerHTML = `<a href="#" style="color:#fff;text-decoration:none" onclick="toggleMatch('${matchId}', true);return false;">↻ Recharger ce match</a>`;
       return;
     }
   }
