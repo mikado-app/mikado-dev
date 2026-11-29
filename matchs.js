@@ -127,31 +127,33 @@ function exportCSV(rows, filename) {
   a.click();
 }
 
-const tableData = {};
 
-function saveCache(data) {
+const tableData = {};
+const matchInfo = {};
+
+function cacheKey() { return `mikado_nhl_v2_${today()}`; }
+
+function readCache() {
+  try { return JSON.parse(localStorage.getItem(cacheKey())) || {}; } catch(e) { return {}; }
+}
+
+function saveMatchCache(matchId, teamsData) {
   try {
-    const key = `mikado_nhl_cache_${today()}`;
-    localStorage.setItem(key, JSON.stringify(data));
+    const c = readCache();
+    c[matchId] = teamsData;
+    localStorage.setItem(cacheKey(), JSON.stringify(c));
     for (const k of Object.keys(localStorage)) {
-      if (k.startsWith('mikado_nhl_cache_') && k !== key) localStorage.removeItem(k);
+      if (k.startsWith('mikado_nhl_cache_') || (k.startsWith('mikado_nhl_v2_') && k !== cacheKey())) {
+        localStorage.removeItem(k);
+      }
     }
   } catch(e) {}
 }
 
-function loadCache() {
-  try {
-    const key = `mikado_nhl_cache_${today()}`;
-    const data = localStorage.getItem(key);
-    return data ? JSON.parse(data) : null;
-  } catch(e) { return null; }
-}
-
-function buildMatchHeader(away, home, gameTime, venue) {
+function buildMatchHeader(away, home, gameTime) {
   const awayLogo = away.darkLogo || `https://assets.nhle.com/logos/nhl/svg/${away.abbrev}_dark.svg`;
   const homeLogo = home.darkLogo || `https://assets.nhle.com/logos/nhl/svg/${home.abbrev}_dark.svg`;
   return `
-    <div class="match-header">
       <div class="match-vs">
         <div class="match-team-block">
           <img src="${awayLogo}" class="team-logo" alt="${away.abbrev}">
@@ -164,36 +166,123 @@ function buildMatchHeader(away, home, gameTime, venue) {
           <img src="${homeLogo}" class="team-logo" alt="${home.abbrev}">
           <span class="match-team-abbrev">${home.abbrev}</span>
         </div>
-      </div>
-    </div>`;
+      </div>`;
 }
 
 function buildTabHTML(abbrev, logo, isAway) {
   return `${isAway ? '✈' : '🏠'} <img src="${logo}" style="width:20px;height:20px;object-fit:contain;vertical-align:middle;margin:0 4px"> ${abbrev}`;
 }
 
-async function loadAll(forceReload = false) {
+function setMatchBtn(matchId, text, disabled) {
+  const b = document.getElementById(`btn_${matchId}`);
+  if (!b) return;
+  b.textContent = text;
+  b.disabled = !!disabled;
+}
+
+function showMatchTeam(matchId, abbrev) {
+  const info = matchInfo[matchId];
+  const tabsEl = document.getElementById(`tabs_${matchId}`);
+  const contentEl = document.getElementById(`content_${matchId}`);
+  tabsEl.querySelectorAll('.team-tab').forEach(t => t.classList.toggle('active', t.dataset.abbrev === abbrev));
+  const rows = info.teamsData[abbrev] || [];
+  const oppAbbrev = abbrev === info.away.abbrev ? info.home.abbrev : info.away.abbrev;
+  tableData[`${matchId}_${abbrev}`] = rows;
+  contentEl.innerHTML = `
+    <div class="export-row">
+      <button class="btn-sm" onclick="exportCSV(tableData['${matchId}_${abbrev}'],'${abbrev}_vs_${oppAbbrev}_${info.dateStr}.csv')">Exporter CSV</button>
+    </div>
+    ${renderTable(rows, `tbl_${matchId}_${abbrev}`)}
+    <p class="note">Trié par Pts 10M · Clique sur un en-tête de colonne pour retrier · H2H = face-à-face · B2B = back-to-back</p>`;
+}
+
+function renderMatchBody(matchId) {
+  const info = matchInfo[matchId];
+  const tabsEl = document.getElementById(`tabs_${matchId}`);
+  tabsEl.innerHTML = '';
+  for (const teamObj of [info.away, info.home]) {
+    const abbrev = teamObj.abbrev;
+    const isAway = abbrev === info.away.abbrev;
+    const logo = teamObj.darkLogo || `https://assets.nhle.com/logos/nhl/svg/${abbrev}_dark.svg`;
+    const tab = document.createElement('button');
+    tab.className = 'team-tab';
+    tab.dataset.abbrev = abbrev;
+    tab.innerHTML = buildTabHTML(abbrev, logo, isAway);
+    tab.onclick = () => showMatchTeam(matchId, abbrev);
+    tabsEl.appendChild(tab);
+  }
+  document.getElementById(`body_${matchId}`).style.display = 'block';
+  document.getElementById('legend').style.display = 'block';
+  showMatchTeam(matchId, info.away.abbrev);
+  setMatchBtn(matchId, '▲ Masquer', false);
+}
+
+async function toggleMatch(matchId, force = false) {
+  const info = matchInfo[matchId];
+  if (!info || info.loading) return;
+  const body = document.getElementById(`body_${matchId}`);
+
+  // Déjà chargé : on affiche / masque
+  if (info.teamsData && !force) {
+    const hidden = body.style.display === 'none';
+    body.style.display = hidden ? 'block' : 'none';
+    setMatchBtn(matchId, hidden ? '▲ Masquer' : '▼ Voir les stats', false);
+    return;
+  }
+
+  // En cache : affichage immédiat
+  if (!force) {
+    const cached = readCache()[matchId];
+    if (cached) {
+      info.teamsData = cached;
+      renderMatchBody(matchId);
+      return;
+    }
+  }
+
+  info.loading = true;
+  info.teamsData = null;
+  const statusEl = document.getElementById(`mstatus_${matchId}`);
+  setMatchBtn(matchId, '⏳ Chargement...', true);
+  const season = '20262027';
+  const { away, home } = info;
+
+  try {
+    let awayRoster = [], homeRoster = [];
+    statusEl.textContent = 'Récupération des effectifs...';
+    try {
+      const ar = await fetchJSON(`${NHL_API}/roster/${away.abbrev}/${season}`);
+      awayRoster = [...(ar.forwards||[]), ...(ar.defensemen||[]), ...(ar.goalies||[])];
+    } catch {}
+    try {
+      const hr = await fetchJSON(`${NHL_API}/roster/${home.abbrev}/${season}`);
+      homeRoster = [...(hr.forwards||[]), ...(hr.defensemen||[]), ...(hr.goalies||[])];
+    } catch {}
+
+    const teamsData = {};
+    for (const [abbrev, roster, opp] of [[away.abbrev, awayRoster, home.abbrev], [home.abbrev, homeRoster, away.abbrev]]) {
+      statusEl.textContent = `Analyse ${abbrev} vs ${opp} — ${roster.length} joueurs...`;
+      teamsData[abbrev] = await buildTeamTable(roster, abbrev, opp, season, info.game.id);
+    }
+
+    info.teamsData = teamsData;
+    saveMatchCache(matchId, teamsData);
+    renderMatchBody(matchId);
+    statusEl.innerHTML = `<a href="#" style="color:var(--accent)" onclick="toggleMatch('${matchId}', true);return false;">↻ Recharger ce match</a>`;
+  } catch(e) {
+    statusEl.innerHTML = `<span style="color:var(--red)">Erreur de chargement.</span> <button class="btn-sm" onclick="toggleMatch('${matchId}', true)">↻ Réessayer</button>`;
+    setMatchBtn(matchId, '▼ Voir les stats', false);
+  }
+  info.loading = false;
+}
+
+async function loadAll() {
   const btn = document.getElementById('load-btn');
   btn.disabled = true;
   document.getElementById('legend').style.display = 'none';
 
   const dateStr = today();
   document.getElementById('header-date').textContent = fmt(dateStr);
-
-  if (!forceReload) {
-    const cached = loadCache();
-    if (cached) {
-      setStatus(`✓ Données du cache — ${dateStr} · Clique "Actualiser" pour recharger`, false);
-      document.getElementById('matches-container').innerHTML = '';
-      document.getElementById('legend').style.display = 'block';
-      renderAllMatches(cached);
-      btn.disabled = false;
-      btn.textContent = '↻ Actualiser';
-      btn.onclick = () => loadAll(true);
-      return;
-    }
-  }
-
   setStatus('Récupération des matchs du jour...', true);
 
   let schedule;
@@ -224,131 +313,35 @@ async function loadAll(forceReload = false) {
     return;
   }
 
-  document.getElementById('matches-container').innerHTML = '';
-  document.getElementById('legend').style.display = 'block';
+  const container = document.getElementById('matches-container');
+  container.innerHTML = '';
+  const cache = readCache();
 
-  const season = '20262027';
-  const allMatchesData = [];
-
-  for (let gi = 0; gi < games.length; gi++) {
-    const game = games[gi];
+  for (const game of games) {
     const home = game.homeTeam;
     const away = game.awayTeam;
     const gameTime = game.startTimeUTC ? new Date(game.startTimeUTC).toLocaleTimeString('fr-CA', {hour:'2-digit', minute:'2-digit', timeZone:'America/Toronto'}) : '';
-    const venue = game.venue?.default || '';
-    const matchId = `match_${gi}`;
-
-    setStatus(`Chargement ${away.abbrev} @ ${home.abbrev} (${gi+1}/${games.length})...`, true);
+    const matchId = `match_${game.id}`;
+    matchInfo[matchId] = { game, away, home, dateStr, teamsData: null, loading: false };
 
     const section = document.createElement('div');
     section.className = 'match-section';
-    section.innerHTML = buildMatchHeader(away, home, gameTime, venue) + `
-      <div id="tabs_${matchId}" class="team-tabs"></div>
-      <div id="content_${matchId}"></div>`;
-    document.getElementById('matches-container').appendChild(section);
-
-    let awayRoster = [], homeRoster = [];
-    try {
-      const ar = await fetchJSON(`${NHL_API}/roster/${away.abbrev}/${season}`);
-      awayRoster = [...(ar.forwards||[]), ...(ar.defensemen||[]), ...(ar.goalies||[])];
-    } catch {}
-    try {
-      const hr = await fetchJSON(`${NHL_API}/roster/${home.abbrev}/${season}`);
-      homeRoster = [...(hr.forwards||[]), ...(hr.defensemen||[]), ...(hr.goalies||[])];
-    } catch {}
-
-    const teamsData = {};
-    for (const [abbrev, roster, opp] of [[away.abbrev, awayRoster, home.abbrev], [home.abbrev, homeRoster, away.abbrev]]) {
-      setStatus(`Analyse ${abbrev} vs ${opp} — ${roster.length} joueurs...`, true);
-      const rows = await buildTeamTable(roster, abbrev, opp, season, game.id);
-      teamsData[abbrev] = rows;
-      tableData[`${matchId}_${abbrev}`] = rows;
-    }
-
-    allMatchesData.push({ game, away, home, teamsData, matchId, gameTime, venue, dateStr });
-
-    const tabsEl = document.getElementById(`tabs_${matchId}`);
-    const contentEl = document.getElementById(`content_${matchId}`);
-
-    (function(away, home, teamsData, matchId, dateStr) {
-      function showTeam(abbrev) {
-        tabsEl.querySelectorAll('.team-tab').forEach(t => t.classList.toggle('active', t.dataset.abbrev === abbrev));
-        const rows = teamsData[abbrev];
-        const tid = `tbl_${matchId}_${abbrev}`;
-        const oppAbbrev = abbrev === away.abbrev ? home.abbrev : away.abbrev;
-        contentEl.innerHTML = `
-          <div class="export-row">
-            <button class="btn-sm" onclick="exportCSV(tableData['${matchId}_${abbrev}'],'${abbrev}_vs_${oppAbbrev}_${dateStr}.csv')">Exporter CSV</button>
-          </div>
-          ${renderTable(rows, tid)}
-          <p class="note">Trié par Pts 10M · Clique sur un en-tête de colonne pour retrier · H2H = face-à-face · B2B = back-to-back</p>`;
-      }
-
-      for (const [abbrev, teamObj] of [[away.abbrev, away], [home.abbrev, home]]) {
-        const isAway = abbrev === away.abbrev;
-        const logo = teamObj.darkLogo || `https://assets.nhle.com/logos/nhl/svg/${abbrev}_dark.svg`;
-        const tab = document.createElement('button');
-        tab.className = 'team-tab';
-        tab.dataset.abbrev = abbrev;
-        tab.innerHTML = buildTabHTML(abbrev, logo, isAway);
-        tab.onclick = () => showTeam(abbrev);
-        tabsEl.appendChild(tab);
-      }
-      showTeam(away.abbrev);
-    })(away, home, teamsData, matchId, dateStr);
+    section.innerHTML = `
+      <div class="match-header" style="cursor:pointer" onclick="toggleMatch('${matchId}')">
+        ${buildMatchHeader(away, home, gameTime)}
+        <button class="load-btn" id="btn_${matchId}" style="margin-left:auto;padding:8px 14px">${cache[matchId] ? '✓ Voir les stats' : '▼ Voir les stats'}</button>
+      </div>
+      <div id="mstatus_${matchId}" class="note" style="margin:-0.5rem 0 0.75rem"></div>
+      <div id="body_${matchId}" style="display:none">
+        <div id="tabs_${matchId}" class="team-tabs"></div>
+        <div id="content_${matchId}"></div>
+      </div>`;
+    container.appendChild(section);
   }
 
-  saveCache(allMatchesData);
-  setStatus(`✓ ${games.length} match${games.length>1?'s':''} chargé${games.length>1?'s':''} — ${today()}`, false);
+  setStatus(`✓ ${games.length} match${games.length>1?'s':''} — clique sur un match pour charger ses stats · ${dateStr}`, false);
   btn.disabled = false;
   btn.textContent = '↻ Actualiser';
-  btn.onclick = () => loadAll(true);
-}
-
-function renderAllMatches(allMatchesData) {
-  for (const matchData of allMatchesData) {
-    const { away, home, teamsData, dateStr } = matchData;
-    const matchId = matchData.matchId;
-
-    const section = document.createElement('div');
-    section.className = 'match-section';
-    section.innerHTML = buildMatchHeader(away, home, matchData.gameTime, matchData.venue) + `
-      <div id="tabs_${matchId}" class="team-tabs"></div>
-      <div id="content_${matchId}"></div>`;
-    document.getElementById('matches-container').appendChild(section);
-
-    const tabsEl = document.getElementById(`tabs_${matchId}`);
-    const contentEl = document.getElementById(`content_${matchId}`);
-
-    for (const [abbrev, rows] of Object.entries(teamsData)) {
-      tableData[`${matchId}_${abbrev}`] = rows;
-    }
-
-    function showTeam(abbrev) {
-      tabsEl.querySelectorAll('.team-tab').forEach(t => t.classList.toggle('active', t.dataset.abbrev === abbrev));
-      const rows = teamsData[abbrev];
-      const tid = `tbl_${matchId}_${abbrev}`;
-      const oppAbbrev = abbrev === away.abbrev ? home.abbrev : away.abbrev;
-      contentEl.innerHTML = `
-        <div class="export-row">
-          <button class="btn-sm" onclick="exportCSV(tableData['${matchId}_${abbrev}'],'${abbrev}_vs_${oppAbbrev}_${dateStr}.csv')">Exporter CSV</button>
-        </div>
-        ${renderTable(rows, tid)}
-        <p class="note">Trié par Pts 10M · Clique sur un en-tête de colonne pour retrier · H2H = face-à-face · B2B = back-to-back</p>`;
-    }
-
-    for (const [abbrev, teamObj] of [[away.abbrev, away], [home.abbrev, home]]) {
-      const isAway = abbrev === away.abbrev;
-      const logo = teamObj.darkLogo || `https://assets.nhle.com/logos/nhl/svg/${abbrev}_dark.svg`;
-      const tab = document.createElement('button');
-      tab.className = 'team-tab';
-      tab.dataset.abbrev = abbrev;
-      tab.innerHTML = buildTabHTML(abbrev, logo, isAway);
-      tab.onclick = () => showTeam(abbrev);
-      tabsEl.appendChild(tab);
-    }
-    showTeam(away.abbrev);
-  }
 }
 
 // Init date display
