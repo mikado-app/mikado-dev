@@ -326,9 +326,9 @@ async function loadAll() {
     section.innerHTML = `
       <div class="match-header" style="cursor:pointer" onclick="toggleMatch('${matchId}')">
         ${buildMatchHeader(away, home, gameTime)}
-        <button class="load-btn" id="btn_${matchId}" style="margin-left:auto;padding:8px 14px">${cache[matchId] ? '✓ Voir les stats' : '▼ Voir les stats'}</button>
       </div>
-      <div id="mstatus_${matchId}" class="note" style="margin:-0.5rem 0 0.75rem"></div>
+      <button id="btn_${matchId}" onclick="toggleMatch('${matchId}')" style="display:block;margin:0 0 0.75rem;background:#000;color:#fff;border:1px solid #fff;padding:6px 14px;font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:13px;letter-spacing:0.06em;border-radius:3px;cursor:pointer">${cache[matchId] ? '✓ Voir les stats' : '▼ Voir les stats'}</button>
+      <div id="mstatus_${matchId}" class="note" style="margin:0 0 0.75rem"></div>
       <div id="body_${matchId}" style="display:none">
         <div id="tabs_${matchId}" class="team-tabs"></div>
         <div id="content_${matchId}"></div>
